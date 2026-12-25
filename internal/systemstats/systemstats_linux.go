@@ -3,16 +3,11 @@
 package systemstats
 
 import (
-	"encoding/binary"
-	"log"
 	"math"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-	"unsafe"
 )
 
 type linuxStatsCollector struct {
@@ -20,21 +15,19 @@ type linuxStatsCollector struct {
 	prevNet              map[string][2]uint64
 	prevAt               time.Time
 	smoothDown, smoothUp *float64
-	gpuBusyPath          string // amdgpu sysfs
-	gpuFD                int    // i915 perf counter
-	gpuPrev              uint64
-	gpuPrevAt            time.Time
-	gpuHas               bool
+	gpuClients           map[string]map[string]uint64
+	gpuAt                time.Time
+	gpuReady             bool
 }
 
 func newSystemStatsCollector() systemStatsCollector {
-	c := &linuxStatsCollector{prevNet: readNetCounters(), prevAt: time.Now(), gpuFD: -1}
-	c.prevIdle, c.prevTotal = readCPUCounters()
-	if paths, _ := filepath.Glob("/sys/class/drm/card*/device/gpu_busy_percent"); len(paths) > 0 {
-		c.gpuBusyPath = paths[0]
-	} else if fd, ok := openIntelGPUPerf(); ok {
-		c.gpuFD = fd
+	c := &linuxStatsCollector{
+		prevNet:    readNetCounters(),
+		prevAt:     time.Now(),
+		gpuClients: map[string]map[string]uint64{},
+		gpuAt:      time.Now(),
 	}
+	c.prevIdle, c.prevTotal = readCPUCounters()
 	return c
 }
 
@@ -76,83 +69,126 @@ func (c *linuxStatsCollector) Sample() SystemStatsSnapshot {
 	}
 	c.prevNet, c.prevAt = netNow, now
 
-	if c.gpuBusyPath != "" {
-		if data, err := os.ReadFile(c.gpuBusyPath); err == nil {
-			if v, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64); err == nil {
-				v = math.Round(math.Max(0, math.Min(100, v))*10) / 10
-				s.GPU = &v
-			}
-		}
-	} else if c.gpuFD >= 0 {
-		if cur, ok := readPerfCounter(c.gpuFD); ok {
-			dt := now.Sub(c.gpuPrevAt).Seconds()
-			if c.gpuHas && dt > 0 && cur >= c.gpuPrev {
-				pct := float64(cur-c.gpuPrev) / (dt * 1e9) * 100
-				pct = math.Round(math.Max(0, math.Min(100, pct))*10) / 10
-				s.GPU = &pct
-			}
-			c.gpuPrev, c.gpuPrevAt, c.gpuHas = cur, now, true
-		}
-	}
+	s.GPU = c.sampleGPU(now)
 	return s
 }
 
-func (c *linuxStatsCollector) Close() {
-	if c.gpuFD >= 0 {
-		_ = syscall.Close(c.gpuFD)
+func (*linuxStatsCollector) Close() {}
+
+// sampleGPU aggregates DRM fdinfo engine counters across the user's GPU clients
+// and reports the busiest engine as a percentage. No perf, no capabilities:
+// same-user /proc/<pid>/fdinfo is readable without root.
+func (c *linuxStatsCollector) sampleGPU(now time.Time) *float64 {
+	cur := readDRMClients()
+	dt := now.Sub(c.gpuAt).Seconds()
+	prev := c.gpuClients
+	c.gpuClients, c.gpuAt = cur, now
+	if !c.gpuReady || dt <= 0 {
+		c.gpuReady = true
+		return nil
 	}
+	delta := map[string]uint64{}
+	for key, engines := range cur {
+		p := prev[key]
+		for e, v := range engines {
+			if pv, ok := p[e]; ok && v >= pv {
+				delta[e] += v - pv
+			}
+		}
+	}
+	var best float64
+	for _, d := range delta {
+		if pct := float64(d) / (dt * 1e9) * 100; pct > best {
+			best = pct
+		}
+	}
+	best = math.Round(math.Min(100, best)*10) / 10
+	return &best
 }
 
-// openIntelGPUPerf opens the i915 "actual-busy-all" (or "busy-all") PMU counter,
-// the same source intel_gpu_top reads. The counter accumulates GPU-busy nanoseconds.
-func openIntelGPUPerf() (int, bool) {
-	typeBody, err := os.ReadFile("/sys/bus/event_source/devices/i915/type")
+func readDRMClients() map[string]map[string]uint64 {
+	out := map[string]map[string]uint64{}
+	procs, err := os.ReadDir("/proc")
 	if err != nil {
-		return -1, false
+		return out
 	}
-	pmuType, err := strconv.ParseUint(strings.TrimSpace(string(typeBody)), 10, 32)
-	if err != nil {
-		return -1, false
-	}
-	var config uint64
-	var found bool
-	for _, ev := range []string{"actual-busy-all", "busy-all"} {
-		body, err := os.ReadFile("/sys/bus/event_source/devices/i915/events/" + ev)
+	for _, p := range procs {
+		pid := p.Name()
+		if !isAllDigits(pid) {
+			continue
+		}
+		fdDir := "/proc/" + pid + "/fd"
+		fds, err := os.ReadDir(fdDir)
 		if err != nil {
 			continue
 		}
-		s := strings.TrimPrefix(strings.TrimSpace(string(body)), "config=")
-		c, err := strconv.ParseUint(s, 0, 64)
-		if err != nil {
-			continue
+		for _, f := range fds {
+			link, err := os.Readlink(fdDir + "/" + f.Name())
+			if err != nil || !strings.HasPrefix(link, "/dev/dri/") {
+				continue
+			}
+			body, err := os.ReadFile("/proc/" + pid + "/fdinfo/" + f.Name())
+			if err != nil {
+				continue
+			}
+			key, engines := parseDRMFdinfo(string(body))
+			if key == "" || len(engines) == 0 {
+				continue
+			}
+			dst := out[key]
+			if dst == nil {
+				dst = map[string]uint64{}
+				out[key] = dst
+			}
+			for e, v := range engines {
+				if v > dst[e] {
+					dst[e] = v
+				}
+			}
 		}
-		config, found = c, true
-		break
 	}
-	if !found {
-		return -1, false
-	}
-	var attr [128]byte
-	binary.LittleEndian.PutUint32(attr[0:4], uint32(pmuType))
-	binary.LittleEndian.PutUint32(attr[4:8], 64) // PERF_ATTR_SIZE_VER0
-	binary.LittleEndian.PutUint64(attr[8:16], config)
-	attr[40] = 1<<5 | 1<<6 // exclude_kernel | exclude_hv
-	fd, _, errno := syscall.Syscall6(syscall.SYS_PERF_EVENT_OPEN,
-		uintptr(unsafe.Pointer(&attr[0])), ^uintptr(0), 0, ^uintptr(0), 0, 0) // pid=-1, cpu=0, group=-1
-	if errno != 0 {
-		log.Printf("i915 GPU perf counter unavailable: %v (try: sudo setcap cap_perfmon+ep <binary>)", errno)
-		return -1, false
-	}
-	return int(fd), true
+	return out
 }
 
-func readPerfCounter(fd int) (uint64, bool) {
-	var b [8]byte
-	n, err := syscall.Read(fd, b[:])
-	if err != nil || n != 8 {
-		return 0, false
+func parseDRMFdinfo(text string) (string, map[string]uint64) {
+	var client, pdev string
+	engines := map[string]uint64{}
+	for _, line := range strings.Split(text, "\n") {
+		colon := strings.Index(line, ":")
+		if colon < 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:colon])
+		val := strings.TrimSpace(line[colon+1:])
+		switch {
+		case key == "drm-client-id":
+			client = val
+		case key == "drm-pdev":
+			pdev = val
+		case strings.HasPrefix(key, "drm-engine-"):
+			if fields := strings.Fields(val); len(fields) > 0 {
+				if v, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
+					engines[strings.TrimPrefix(key, "drm-engine-")] = v
+				}
+			}
+		}
 	}
-	return binary.LittleEndian.Uint64(b[:]), true
+	if client == "" {
+		return "", nil
+	}
+	return pdev + "/" + client, engines
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func readCPUCounters() (idle, total uint64) {
