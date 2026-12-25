@@ -30,6 +30,11 @@ func TestInputStreamSendsInitialState(t *testing.T) {
 				return
 			}
 		}
+		if err := scanner.Err(); err != nil {
+			line <- "read error: " + err.Error()
+		} else {
+			line <- "stream ended before the first event"
+		}
 	}()
 	select {
 	case got := <-line:

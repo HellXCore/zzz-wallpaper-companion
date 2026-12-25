@@ -108,28 +108,6 @@ func (s *winSource) DetailedController() ControllerState {
 	return resultState
 }
 
-func padAxis(v int32) int16 {
-	const dead = 7849
-	if v >= -dead && v <= dead {
-		return 0
-	}
-	negative := v < 0
-	if negative {
-		v = -v
-	}
-	if v > 32767 {
-		v = 32767
-	}
-	v = (v - dead) * 32767 / (32767 - dead)
-	if v < 32767 {
-		v = v / 256 * 256
-	}
-	if negative {
-		v = -v
-	}
-	return int16(v)
-}
-
 func digitalPadMask(p xinputGamepad) uint32 {
 	// Keep positional face buttons; remove stick-to-D-pad/trigger aliases.
 	digital := p

@@ -41,8 +41,8 @@ var (
 )
 
 type Resolver struct {
-	mu         sync.Mutex
-	path       string
+	mu             sync.Mutex
+	path           string
 	httpClient     *http.Client
 	downloadClient *http.Client
 	settings       *ConfigStore
@@ -107,6 +107,26 @@ type ytOutput struct {
 	Entries          []ytOutput `json:"entries"`
 }
 
+func ytdlpBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "yt-dlp.exe"
+	}
+	return "yt-dlp"
+}
+
+func ytdlpAssetName() string {
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "windows/arm64":
+		return "yt-dlp_arm64.exe"
+	case "linux/amd64":
+		return "yt-dlp_linux"
+	case "linux/arm64":
+		return "yt-dlp_linux_aarch64"
+	default:
+		return "yt-dlp.exe"
+	}
+}
+
 func resolvedMusicMetadata(metadata ytOutput) (track, artist string) {
 	track = strings.TrimSpace(metadata.Track)
 	if track == "" {
@@ -124,7 +144,7 @@ func resolvedMusicMetadata(metadata ytOutput) (track, artist string) {
 
 func newResolver(dataDir string, settings *ConfigStore) *Resolver {
 	return &Resolver{
-		path:           filepath.Join(dataDir, "yt-dlp.exe"),
+		path:           filepath.Join(dataDir, ytdlpBinaryName()),
 		httpClient:     &http.Client{Timeout: 2 * time.Minute},
 		downloadClient: newDownloadClient(),
 		settings:       settings,
@@ -221,10 +241,8 @@ func (r *Resolver) download(ctx context.Context) error {
 	if r.baseURL != "" {
 		baseURL = r.baseURL
 	}
-	asset := "yt-dlp.exe"
-	if runtime.GOARCH == "arm64" {
-		asset = "yt-dlp_arm64.exe"
-	}
+	asset := ytdlpAssetName()
+
 	checksumContext, cancelChecksum := context.WithTimeout(ctx, ytDLPChecksumTimeout)
 	expected, err := r.fetchChecksum(checksumContext, baseURL+"/SHA2-256SUMS", asset)
 	cancelChecksum()
@@ -275,6 +293,12 @@ func (r *Resolver) download(ctx context.Context) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("yt-dlp checksum mismatch: expected %s, got %s", expected, actual)
 	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(tmp, 0o755); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+	}
 	return os.Rename(tmp, r.path)
 }
 
@@ -310,6 +334,9 @@ func (r *Resolver) fetchChecksum(ctx context.Context, url, asset string) (string
 		if len(fields) >= 2 && strings.TrimPrefix(fields[len(fields)-1], "*") == asset {
 			return fields[0], nil
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("checksum list read: %w", err)
 	}
 	return "", fmt.Errorf("no checksum published for %s", asset)
 }

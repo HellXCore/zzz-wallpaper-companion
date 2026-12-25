@@ -85,7 +85,7 @@ func cors(mux *http.ServeMux, nullRoutes map[string]bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		allowed := origin == ""
-		if origin == "null" {
+		if origin == "null" || origin == "file://" {
 			allowed = nullRoutes[requestedRoute(mux, r)]
 		} else if !allowed {
 			parsed, err := url.Parse(origin)

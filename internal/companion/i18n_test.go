@@ -101,7 +101,7 @@ func TestEveryStringTheCodeTranslatesIsInTheTable(t *testing.T) {
 }
 
 // withoutComments blanks whole-line comments, which show examples such as t('… {name} …').
-func withoutComments(text, name string) string {
+func withoutComments(text, _ string) string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "//") {

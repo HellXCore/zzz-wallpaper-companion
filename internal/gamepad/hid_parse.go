@@ -50,6 +50,30 @@ func sonyKindOf(vendor, product uint16) sonyKind {
 	return notSony
 }
 
+// padAxis normalizes a stick axis: dead zone, rescale to the full range and
+// quantize to 256-step buckets. Shared by the XInput and Sony HID paths.
+func padAxis(v int32) int16 {
+	const dead = 7849
+	if v >= -dead && v <= dead {
+		return 0
+	}
+	negative := v < 0
+	if negative {
+		v = -v
+	}
+	if v > 32767 {
+		v = 32767
+	}
+	v = (v - dead) * 32767 / (32767 - dead)
+	if v < 32767 {
+		v = v / 256 * 256
+	}
+	if negative {
+		v = -v
+	}
+	return int16(v)
+}
+
 // parseSony reads one input report. Face buttons are mapped by position like the Xbox pad: east is A,
 // south is B, west is Y, north is X. ok is false for a report that carries no pad state.
 func parseSony(kind sonyKind, report []byte) (state ControllerState, ok bool) {

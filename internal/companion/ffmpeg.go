@@ -29,8 +29,15 @@ type FFmpegManager struct {
 }
 
 func newFFmpegManager(dataDir string) *FFmpegManager {
+	path := filepath.Join(dataDir, "ffmpeg.exe")
+	if runtime.GOOS != "windows" {
+		path = "ffmpeg"
+		if system, err := exec.LookPath("ffmpeg"); err == nil {
+			path = system
+		}
+	}
 	return &FFmpegManager{
-		path:       filepath.Join(dataDir, "ffmpeg.exe"),
+		path:       path,
 		httpClient: &http.Client{Timeout: 10 * time.Minute},
 	}
 }
@@ -51,9 +58,15 @@ func (m *FFmpegManager) Ensure(ctx context.Context) error {
 			m.ready = true
 			return nil
 		}
+		if runtime.GOOS != "windows" {
+			return fmt.Errorf("system ffmpeg at %s failed to run: %w", m.path, err)
+		}
 		_ = os.Remove(m.path)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if runtime.GOOS != "windows" {
+		return errors.New("ffmpeg not found in PATH; install it: sudo pacman -S ffmpeg")
 	}
 	if err := m.download(ctx); err != nil {
 		return err
@@ -133,6 +146,9 @@ func (m *FFmpegManager) fetchChecksum(ctx context.Context, asset string) (string
 		if len(fields) >= 2 && strings.TrimPrefix(fields[len(fields)-1], "*") == asset {
 			return fields[0], nil
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("checksum list read: %w", err)
 	}
 	return "", fmt.Errorf("no checksum published for %s", asset)
 }

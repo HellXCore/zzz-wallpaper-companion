@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ func Run() {
 		return
 	}
 	settingsPort := listener.Addr().(*net.TCPAddr).Port
+
+	log.Printf("settings page: %s", settingsURL(settingsPort))
+
 	if connectionWarning != "" {
 		log.Print(connectionWarning)
 		go func() {
@@ -135,11 +139,20 @@ func appDataDir() (string, error) {
 	if override := os.Getenv("ZZZ_COMPANION_DATA_DIR"); override != "" {
 		return filepath.Abs(override)
 	}
-	root := os.Getenv("LOCALAPPDATA")
-	if root == "" {
+	if root := os.Getenv("LOCALAPPDATA"); root != "" {
+		return filepath.Join(root, "ZZZWallpaperCompanion"), nil
+	}
+	if runtime.GOOS == "windows" {
 		return "", errors.New("LOCALAPPDATA is not available")
 	}
-	return filepath.Join(root, "ZZZWallpaperCompanion"), nil
+	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, "ZZZWallpaperCompanion"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "ZZZWallpaperCompanion"), nil
 }
 
 func dependencyLoop(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManager, updater *UpdateManager, quit <-chan struct{}) {
@@ -156,7 +169,7 @@ func dependencyLoop(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManag
 		} else {
 			log.Print("FFmpeg is ready")
 		}
-		if config.Get().AutoUpdate {
+		if config.Get().AutoUpdate && runtime.GOOS == "windows" {
 			result, err := updater.CheckAndStage(ctx)
 			if err != nil {
 				log.Printf("companion update: %v", err)
