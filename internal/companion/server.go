@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -630,6 +631,12 @@ var settingsTemplate = template.Must(template.New("settings").Funcs(template.Fun
 	"apiDocs":          func() bool { return apidocs.Enabled },
 	"protocolRange":    func() string { return fmt.Sprintf("%d-%d", protocolMinVersion, protocolMaxVersion) },
 	"languageChoice":   func() string { languageMu.RLock(); defer languageMu.RUnlock(); return languageChoice },
+	"startupLabel": func() string {
+		if runtime.GOOS == "windows" {
+			return "Launch on Windows startup"
+		}
+		return "Launch on startup"
+	},
 }).Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ZZZ Wallpaper Companion</title><style>
@@ -640,7 +647,7 @@ var settingsTemplate = template.Must(template.New("settings").Funcs(template.Fun
 <label><span>Maximum resolution<small>Higher uses more bandwidth and GPU memory.</small></span><select id="height">{{range $v := heights}}<option>{{$v}}</option>{{end}}</select></label>
 <label><span>Live-stream resolution<small class="warning">Higher uses much more CPU. 1080p is experimental.</small></span><select id="transcodeHeight">{{range $v := transcodeHeights}}<option>{{$v}}</option>{{end}}</select></label>
 <label><span>yt-dlp channel<small>Nightly gets YouTube fixes first.</small></span><select id="channel"><option value="nightly">Nightly</option><option value="stable">Stable</option></select></label>
-<label><span>Launch on Windows startup<small>Starts in the tray when you sign in.</small></span><input id="startup" type="checkbox" {{if .LaunchOnStartup}}checked{{end}}></label>
+<label><span>{{startupLabel}}<small>Starts in the tray when you sign in.</small></span><input id="startup" type="checkbox" {{if .LaunchOnStartup}}checked{{end}}></label>
 <label><span>Automatic companion updates<small>New versions install the next time the companion starts.</small></span><input id="autoUpdate" type="checkbox" {{if .AutoUpdate}}checked{{end}}></label>
 </div><button type="submit">Save settings</button><span class="status" id="status"></span></form></main><script>
 const settings=document.getElementById('settings'),status=document.getElementById('status'),port=document.getElementById('port'),height=document.getElementById('height'),channel=document.getElementById('channel'),startup=document.getElementById('startup'),transcodeHeight=document.getElementById('transcodeHeight'),autoUpdate=document.getElementById('autoUpdate');

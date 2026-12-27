@@ -3,9 +3,11 @@
 package companion
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os/exec"
+	"time"
 
 	"fyne.io/systray"
 	"github.com/Garruvex/zzz-wallpaper-companion/linuxres"
@@ -31,6 +33,7 @@ func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *U
 		systray.AddSeparator()
 		folder := systray.AddMenuItem("Open data folder", "")
 		systray.AddSeparator()
+		updateYTDLP := systray.AddMenuItem("Update yt-dlp", "Update the YouTube resolver")
 		quit := systray.AddMenuItem("Quit", "Stop the companion")
 
 		go func() {
@@ -46,6 +49,16 @@ func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *U
 					openURL(pageURL(settingsPort, "/holidays"))
 				case <-folder.ClickedCh:
 					openURL(dataDir)
+				case <-updateYTDLP.ClickedCh:
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+						defer cancel()
+						if err := resolver.Update(ctx); err != nil {
+							log.Printf("yt-dlp update: %v", err)
+						} else {
+							log.Print("yt-dlp updated")
+						}
+					}()
 				case <-quit.ClickedCh:
 					requestQuit()
 					systray.Quit()
