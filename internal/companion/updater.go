@@ -76,6 +76,9 @@ func newUpdateManager(dataDir string) *UpdateManager {
 }
 
 func (m *UpdateManager) CheckAndStage(ctx context.Context) (UpdateResult, error) {
+	if runtime.GOOS != "windows" {
+		return UpdateResult{CurrentVersion: version, AlreadyCurrent: true}, nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	result := UpdateResult{CurrentVersion: version}
@@ -265,6 +268,9 @@ func pendingUpdatePaths(dataDir string) (executable, metadata string) {
 }
 
 func maybeLaunchPendingUpdate(dataDir string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
 	pendingExecutable, pendingMetadata := pendingUpdatePaths(dataDir)
 	metadataBody, err := os.ReadFile(pendingMetadata)
 	if err != nil {
