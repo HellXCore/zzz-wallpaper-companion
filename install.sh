@@ -10,10 +10,10 @@ go build -trimpath -ldflags "$LDFLAGS" -o dist/zzz-wallpaper-companion ./cmd/com
 
 PREFIX="$HOME/.local"; BIN="$PREFIX/bin/zzz-wallpaper-companion"
 install -Dm755 dist/zzz-wallpaper-companion "$BIN"
-install -Dm644 linuxres/icon.png "$PREFIX/share/icons/hicolor/256x256/apps/zzz-wallpaper-extension.png"
-tmp=$(mktemp); sed "s|@BIN@|$BIN|" linuxres/zzz-wallpaper-extension.desktop > "$tmp"
-install -Dm644 "$tmp" "$PREFIX/share/applications/zzz-wallpaper-extension.desktop"
-for a in "$@"; do [[ $a == --autostart ]] && install -Dm644 "$tmp" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/zzz-wallpaper-extension.desktop"; done
+install -Dm644 linuxres/icon.png "$PREFIX/share/icons/hicolor/256x256/apps/zzz-wallpaper-companion.png"
+tmp=$(mktemp); sed "s|@BIN@|$BIN|" linuxres/zzz-wallpaper-companion.desktop > "$tmp"
+install -Dm644 "$tmp" "$PREFIX/share/applications/zzz-wallpaper-companion.desktop"
+for a in "$@"; do [[ $a == --autostart ]] && install -Dm644 "$tmp" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/zzz-wallpaper-companion.desktop"; done
 rm -f "$tmp"
 update-desktop-database "$PREFIX/share/applications" 2>/dev/null || true
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true

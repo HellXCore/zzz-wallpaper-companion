@@ -21,7 +21,7 @@ build() {
 package() {
   cd zzz-wallpaper-companion
   install -Dm755 dist/zzz-wallpaper-companion "$pkgdir/usr/bin/zzz-wallpaper-companion"
-  install -Dm644 linuxres/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/zzz-wallpaper-extension.png"
-  sed "s|@BIN@|/usr/bin/zzz-wallpaper-companion|" linuxres/zzz-wallpaper-extension.desktop \
-    | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/zzz-wallpaper-extension.desktop"
+  install -Dm644 linuxres/icon.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/zzz-wallpaper-companion.png"
+  sed "s|@BIN@|/usr/bin/zzz-wallpaper-companion|" linuxres/zzz-wallpaper-companion.desktop \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/zzz-wallpaper-companion.desktop"
 }
