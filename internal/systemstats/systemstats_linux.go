@@ -18,6 +18,8 @@ type linuxStatsCollector struct {
 	gpuClients           map[string]map[string]uint64
 	gpuAt                time.Time
 	gpuReady             bool
+	gpuPaths             []string
+	gpuScanAt            time.Time
 }
 
 func newSystemStatsCollector() systemStatsCollector {
@@ -75,11 +77,12 @@ func (c *linuxStatsCollector) Sample() SystemStatsSnapshot {
 
 func (*linuxStatsCollector) Close() {}
 
-// sampleGPU aggregates DRM fdinfo engine counters across the user's GPU clients
-// and reports the busiest engine as a percentage. No perf, no capabilities:
-// same-user /proc/<pid>/fdinfo is readable without root.
 func (c *linuxStatsCollector) sampleGPU(now time.Time) *float64 {
-	cur := readDRMClients()
+	if len(c.gpuPaths) == 0 || now.Sub(c.gpuScanAt) >= 5*time.Second {
+		c.gpuPaths = discoverDRMPaths()
+		c.gpuScanAt = now
+	}
+	cur := readDRMCounters(c.gpuPaths)
 	dt := now.Sub(c.gpuAt).Seconds()
 	prev := c.gpuClients
 	c.gpuClients, c.gpuAt = cur, now
@@ -106,8 +109,8 @@ func (c *linuxStatsCollector) sampleGPU(now time.Time) *float64 {
 	return &best
 }
 
-func readDRMClients() map[string]map[string]uint64 {
-	out := map[string]map[string]uint64{}
+func discoverDRMPaths() []string {
+	var out []string
 	procs, err := os.ReadDir("/proc")
 	if err != nil {
 		return out
@@ -123,27 +126,33 @@ func readDRMClients() map[string]map[string]uint64 {
 			continue
 		}
 		for _, f := range fds {
-			link, err := os.Readlink(fdDir + "/" + f.Name())
-			if err != nil || !strings.HasPrefix(link, "/dev/dri/") {
-				continue
+			if link, err := os.Readlink(fdDir + "/" + f.Name()); err == nil && strings.HasPrefix(link, "/dev/dri/") {
+				out = append(out, "/proc/"+pid+"/fdinfo/"+f.Name())
 			}
-			body, err := os.ReadFile("/proc/" + pid + "/fdinfo/" + f.Name())
-			if err != nil {
-				continue
-			}
-			key, engines := parseDRMFdinfo(string(body))
-			if key == "" || len(engines) == 0 {
-				continue
-			}
-			dst := out[key]
-			if dst == nil {
-				dst = map[string]uint64{}
-				out[key] = dst
-			}
-			for e, v := range engines {
-				if v > dst[e] {
-					dst[e] = v
-				}
+		}
+	}
+	return out
+}
+
+func readDRMCounters(paths []string) map[string]map[string]uint64 {
+	out := map[string]map[string]uint64{}
+	for _, path := range paths {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		key, engines := parseDRMFdinfo(string(body))
+		if key == "" || len(engines) == 0 {
+			continue
+		}
+		dst := out[key]
+		if dst == nil {
+			dst = map[string]uint64{}
+			out[key] = dst
+		}
+		for e, v := range engines {
+			if v > dst[e] {
+				dst[e] = v
 			}
 		}
 	}
@@ -189,6 +198,20 @@ func isAllDigits(s string) bool {
 		}
 	}
 	return true
+}
+
+func defaultRouteIface() string {
+	data, err := os.ReadFile("/proc/net/route")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n")[1:] {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[1] == "00000000" {
+			return f[0]
+		}
+	}
+	return ""
 }
 
 func readCPUCounters() (idle, total uint64) {
@@ -257,6 +280,7 @@ func readUptime() (uint64, bool) {
 
 func readNetCounters() map[string][2]uint64 {
 	out := map[string][2]uint64{}
+	def := defaultRouteIface()
 	data, err := os.ReadFile("/proc/net/dev")
 	if err != nil {
 		return out
@@ -267,9 +291,10 @@ func readNetCounters() map[string][2]uint64 {
 			continue
 		}
 		name := strings.TrimSpace(line[:colon])
-		if name == "lo" || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "docker") ||
+		virtual := name == "lo" || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "docker") ||
 			strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "virbr") ||
-			strings.HasPrefix(name, "tun") || strings.HasPrefix(name, "tap") || strings.HasPrefix(name, "wg") {
+			strings.HasPrefix(name, "tun") || strings.HasPrefix(name, "tap") || strings.HasPrefix(name, "wg")
+		if virtual && name != def {
 			continue
 		}
 		fields := strings.Fields(line[colon+1:])
