@@ -121,6 +121,7 @@ func newAPIServer(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManager
 		"POST /games/rename":          http.HandlerFunc(s.renameGame),
 		"GET /ui/language":            http.HandlerFunc(s.getLanguage),
 		"POST /ui/language":           http.HandlerFunc(s.saveLanguage),
+		"GET /wallpaper/art":          http.HandlerFunc(s.wallpaperArt),
 		"GET /wallpaper/patch":        http.HandlerFunc(s.wallpaperPatchStatus),
 		"POST /wallpaper/patch":       http.HandlerFunc(s.wallpaperPatchAction),
 		"GET /games/cache":            http.HandlerFunc(s.getCache),

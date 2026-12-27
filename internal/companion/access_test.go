@@ -77,7 +77,7 @@ func TestNullOriginReachesOnlyWallpaperRoutes(t *testing.T) {
 			t.Errorf("%s: companion page refused: %d", route, w.Code)
 		}
 	}
-	for _, path := range []string{"/api/health", "/api/v1/dates", "/api/v1/carts", "/resource/svg/cross.svg"} {
+	for _, path := range []string{"/api/health", "/api/v1/dates", "/api/v1/carts", "/resource/svg/cross.svg", "/wallpaper/art"} {
 		if w := accessRequest(h, "GET", base+path, "null", ""); w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != "null" {
 			t.Errorf("%s: wallpaper got %d", path, w.Code)
 		}

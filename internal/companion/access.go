@@ -32,6 +32,7 @@ func wallpaperRoutes() map[string]bool {
 		"":                            true, // no such route: wallpapers read the 404 or 405 to fall back for older companions
 		"GET /":                       true, // 404, or a redirect to a page that checks again
 		"GET /resource/svg/cross.svg": true, // the 1.5 wallpapers' probe
+		"GET /wallpaper/art":          true, // Linux shim pulls MPRIS artwork from the wallpaper page
 	}
 	for _, id := range wallpaperOperations {
 		if patterns[id] == "" {
