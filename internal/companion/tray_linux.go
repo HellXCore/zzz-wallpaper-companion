@@ -1,0 +1,65 @@
+//go:build linux
+
+package companion
+
+import (
+	"fmt"
+	"log"
+	"os/exec"
+
+	"fyne.io/systray"
+	"github.com/Garruvex/zzz-wallpaper-companion/linuxres"
+)
+
+func fatalDialog(title, message string) { log.Printf("%s: %s", title, message) }
+func infoDialog(title, message string)  { log.Printf("%s: %s", title, message) }
+
+func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *UpdateManager, requestQuit func(), settingsPort int, connectionWarning string) error {
+	onReady := func() {
+		systray.SetIcon(linuxres.IconPNG)
+		systray.SetTitle("ZZZ Companion")
+		tooltip := "ZZZ Wallpaper Companion"
+		if connectionWarning != "" {
+			tooltip = connectionWarning
+		}
+		systray.SetTooltip(tooltip)
+
+		settings := systray.AddMenuItem("Settings", "Open companion settings")
+		games := systray.AddMenuItem("Games", "Manage game cartridges")
+		dates := systray.AddMenuItem("Important Dates", "Birthdays and events")
+		holidays := systray.AddMenuItem("Public Holidays", "Country and region")
+		systray.AddSeparator()
+		folder := systray.AddMenuItem("Open data folder", "")
+		systray.AddSeparator()
+		quit := systray.AddMenuItem("Quit", "Stop the companion")
+
+		go func() {
+			for {
+				select {
+				case <-settings.ClickedCh:
+					openURL(pageURL(settingsPort, "/settings"))
+				case <-games.ClickedCh:
+					openURL(pageURL(settingsPort, "/games"))
+				case <-dates.ClickedCh:
+					openURL(pageURL(settingsPort, "/dates"))
+				case <-holidays.ClickedCh:
+					openURL(pageURL(settingsPort, "/holidays"))
+				case <-folder.ClickedCh:
+					openURL(dataDir)
+				case <-quit.ClickedCh:
+					requestQuit()
+					systray.Quit()
+					return
+				}
+			}
+		}()
+	}
+	systray.Run(onReady, func() {})
+	return nil
+}
+
+func pageURL(port int, path string) string {
+	return fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
+}
+
+func openURL(target string) { _ = exec.Command("xdg-open", target).Start() }

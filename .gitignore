@@ -1,5 +1,8 @@
 /dist/
 /.cache/
+/vendor/fyne.io/
+/vendor/golang.org/
+/vendor/github.com/godbus/
 rsrc_windows_*.syso
 *.log
 settings.json
