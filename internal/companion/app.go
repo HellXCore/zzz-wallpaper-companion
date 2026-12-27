@@ -127,6 +127,7 @@ func Run() {
 	}()
 
 	go dependencyLoop(config, resolver, ffmpeg, updater, quit)
+	go wallpaperPatchLoop(dataDir, quit)
 	go func() {
 		if err := runTray(config, dataDir, resolver, updater, requestQuit, settingsPort, connectionWarning); err != nil {
 			log.Printf("tray unavailable: %v", err)

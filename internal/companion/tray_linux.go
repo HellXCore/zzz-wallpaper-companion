@@ -27,13 +27,14 @@ func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *U
 		systray.SetTooltip(tooltip)
 
 		settings := systray.AddMenuItem("Settings", "Open companion settings")
+		updateYTDLP := systray.AddMenuItem("Update yt-dlp", "Update the YouTube resolver")
+		fixWallpaper := systray.AddMenuItem("Fix wallpaper media banner", "Apply the Linux media-integration shim")
 		games := systray.AddMenuItem("Games", "Manage game cartridges")
 		dates := systray.AddMenuItem("Important Dates", "Birthdays and events")
 		holidays := systray.AddMenuItem("Public Holidays", "Country and region")
 		systray.AddSeparator()
 		folder := systray.AddMenuItem("Open data folder", "")
 		systray.AddSeparator()
-		updateYTDLP := systray.AddMenuItem("Update yt-dlp", "Update the YouTube resolver")
 		quit := systray.AddMenuItem("Quit", "Stop the companion")
 
 		go func() {
@@ -57,6 +58,14 @@ func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *U
 							log.Printf("yt-dlp update: %v", err)
 						} else {
 							log.Print("yt-dlp updated")
+						}
+					}()
+				case <-fixWallpaper.ClickedCh:
+					go func() {
+						if _, err := applyWallpaperPatch(dataDir); err != nil {
+							log.Printf("wallpaper fix: %v", err)
+						} else {
+							log.Print("wallpaper fix applied")
 						}
 					}()
 				case <-quit.ClickedCh:

@@ -115,11 +115,14 @@ func newAPIServer(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManager
 		"GET /ui/api.js":              http.HandlerFunc(companionBrowserAPI),
 		"GET /ui/theme.css":           http.HandlerFunc(companionTheme),
 		"GET /ui/shell.js":            http.HandlerFunc(companionShell),
+		"GET /ui/linux-panel.js":      http.HandlerFunc(companionLinuxPanel),
 		"GET /ui/zzz/zzz_ui.js":       http.HandlerFunc(companionKit),
 		"GET /games":                  http.HandlerFunc(s.gamesPage),
 		"POST /games/rename":          http.HandlerFunc(s.renameGame),
 		"GET /ui/language":            http.HandlerFunc(s.getLanguage),
 		"POST /ui/language":           http.HandlerFunc(s.saveLanguage),
+		"GET /wallpaper/patch":        http.HandlerFunc(s.wallpaperPatchStatus),
+		"POST /wallpaper/patch":       http.HandlerFunc(s.wallpaperPatchAction),
 		"GET /games/cache":            http.HandlerFunc(s.getCache),
 		"POST /games/cache/clear":     http.HandlerFunc(s.clearCache),
 		"GET /controller/state":       http.HandlerFunc(s.controllerState),
@@ -631,18 +634,25 @@ var settingsTemplate = template.Must(template.New("settings").Funcs(template.Fun
 	"apiDocs":          func() bool { return apidocs.Enabled },
 	"protocolRange":    func() string { return fmt.Sprintf("%d-%d", protocolMinVersion, protocolMaxVersion) },
 	"languageChoice":   func() string { languageMu.RLock(); defer languageMu.RUnlock(); return languageChoice },
+	"linux":            func() bool { return runtime.GOOS == "linux" },
 	"startupLabel": func() string {
 		if runtime.GOOS == "windows" {
 			return "Launch on Windows startup"
 		}
 		return "Launch on startup"
 	},
+	"systemlanguage": func() string {
+		if runtime.GOOS == "windows" {
+			return "Windows language"
+		}
+		return "System language"
+	},
 }).Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ZZZ Wallpaper Companion</title><style>
 :root{color-scheme:dark;font-family:Segoe UI,Arial,sans-serif;background:#111315;color:#f3f4f4}body{margin:0}.bar{height:5px;background:#d8f51b}.wrap{max-width:620px;margin:0 auto;padding:36px 22px}h1{font-size:25px;margin:0 0 7px}.sub{color:#aeb5b8;margin:0 0 30px}.section{border-top:1px solid #34383a;padding:22px 0}label{display:grid;grid-template-columns:1fr 190px;gap:18px;align-items:center;margin:0 0 18px}small{display:block;color:#949b9e;margin-top:4px}.warning{color:#d8f51b}input,select{box-sizing:border-box;width:100%;background:#1c2022;color:#fff;border:1px solid #4a5053;padding:9px;border-radius:4px;font:inherit}input[type=checkbox]{width:auto;justify-self:end}button{background:#d8f51b;color:#171717;border:0;padding:10px 18px;border-radius:4px;font-weight:700;cursor:pointer}.status{margin-left:12px;color:#aeb5b8}@media(max-width:520px){label{grid-template-columns:1fr}}
-</style><link rel="stylesheet" href="/ui/theme.css"><script defer src="/ui/shell.js"></script><script src="/ui/api.js"></script></head><body><div class="bar"></div><main class="wrap"><h1>ZZZ Wallpaper Companion</h1><p class="sub">Version {{companionVersion}} · Build {{companionBuild}} · Protocol {{protocolRange}}</p>{{if .ConnectionWarning}}<p class="warning" role="alert">{{.ConnectionWarning}}</p>{{end}}{{if not .ConnectionWarning}}<p><a href="/dates" style="color:#d8f51b">Important Dates — birthdays and personal events</a></p><p><a href="/holidays" style="color:#d8f51b">Public Holidays — country and region</a></p><p><a href="/games" style="color:#d8f51b">Games — add games, play them on the TV, manage saves</a></p>{{if apiDocs}}<p><a href="/docs" style="color:#d8f51b">API Explorer — local documentation</a></p>{{end}}{{end}}<form id="settings" novalidate><div class="section">
-{{if not .ConnectionWarning}}<label><span>Language</span><select id="language"><option value=""{{if eq languageChoice ""}} selected{{end}}>Windows language</option><option value="en" translate="no"{{if eq languageChoice "en"}} selected{{end}}>English</option><option value="zh-CN" translate="no"{{if eq languageChoice "zh-CN"}} selected{{end}}>简体中文</option><option value="zh-TW" translate="no"{{if eq languageChoice "zh-TW"}} selected{{end}}>繁體中文</option></select></label>{{end}}
+</style><link rel="stylesheet" href="/ui/theme.css"><script defer src="/ui/shell.js"></script>{{if linux}}<script defer src="/ui/linux-panel.js"></script>{{end}}<script src="/ui/api.js"></script></head><body>{{if linux}}<div id="zzz-linux-boot" hidden data-patch="/wallpaper/patch" data-health="/api/health" data-version="{{companionVersion}}" data-build="{{companionBuild}}"></div>{{end}}<div class="bar"></div><main class="wrap"><h1>ZZZ Wallpaper Companion</h1><p class="sub">Version {{companionVersion}} · Build {{companionBuild}} · Protocol {{protocolRange}}</p>{{if .ConnectionWarning}}<p class="warning" role="alert">{{.ConnectionWarning}}</p>{{end}}{{if not .ConnectionWarning}}<p><a href="/dates" style="color:#d8f51b">Important Dates — birthdays and personal events</a></p><p><a href="/holidays" style="color:#d8f51b">Public Holidays — country and region</a></p><p><a href="/games" style="color:#d8f51b">Games — add games, play them on the TV, manage saves</a></p>{{if apiDocs}}<p><a href="/docs" style="color:#d8f51b">API Explorer — local documentation</a></p>{{end}}{{end}}<form id="settings" novalidate><div class="section">
+{{if not .ConnectionWarning}}<label><span>Language</span><select id="language"><option value=""{{if eq languageChoice ""}} selected{{end}}>{{systemlanguage}}</option><option value="en" translate="no"{{if eq languageChoice "en"}} selected{{end}}>English</option><option value="zh-CN" translate="no"{{if eq languageChoice "zh-CN"}} selected{{end}}>简体中文</option><option value="zh-TW" translate="no"{{if eq languageChoice "zh-TW"}} selected{{end}}>繁體中文</option></select></label>{{end}}
 <label><span>Companion port<small>Default 8765. Use the same port in the wallpaper's settings. Takes effect after a restart.</small></span><input id="port" type="number" min="1024" max="65535" value="{{.Port}}"></label>
 <label><span>Maximum resolution<small>Higher uses more bandwidth and GPU memory.</small></span><select id="height">{{range $v := heights}}<option>{{$v}}</option>{{end}}</select></label>
 <label><span>Live-stream resolution<small class="warning">Higher uses much more CPU. 1080p is experimental.</small></span><select id="transcodeHeight">{{range $v := transcodeHeights}}<option>{{$v}}</option>{{end}}</select></label>

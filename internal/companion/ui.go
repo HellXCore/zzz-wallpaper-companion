@@ -10,6 +10,12 @@ import (
 //go:embed theme.css
 var themeCSS string
 
+//go:embed linux-panel.css
+var linuxCSS string
+
+//go:embed linux-panel.js
+var linuxPanelJS string
+
 //go:embed shell.js
 var shellJS string
 
@@ -58,13 +64,21 @@ func companionTheme(w http.ResponseWriter, _ *http.Request) {
 	io.WriteString(w, themeCSS)
 	io.WriteString(w, kitCSS)
 	io.WriteString(w, kitScale)
+	io.WriteString(w, linuxCSS)
 }
 
 func companionKit(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	io.WriteString(w, kitJS)
 }
+
+func companionLinuxPanel(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	io.WriteString(w, linuxPanelJS)
+}
+
 func companionShell(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	info, _ := json.Marshal(map[string]any{"version": version, "build": buildNumber, "defaults": defaultSettings()})
