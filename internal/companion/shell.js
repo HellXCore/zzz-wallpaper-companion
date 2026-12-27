@@ -7,6 +7,11 @@
     { label: 'Calendar', path: '/dates', paths: ['/dates', '/holidays'], tabs: [['/dates', 'Custom Date'], ['/holidays', 'Holiday']] },
     { label: 'Game', path: '/games', paths: ['/games'], sections: [['library', 'Library'], ['add', 'Add Games'], ['controller', 'Controller'], ['keyboard', 'Keyboard'], ['storage', 'Storage']] },
   ];
+  const enableLinux = () => {
+  if (!groups[0].sections.some(([key]) => key === 'linux'))
+    groups[0].sections.push(['linux', 'Linux']);
+  };
+  if (document.getElementById('zzz-linux-boot')) enableLinux();
   const groupOf = path => groups.find(group => group.paths.includes(path));
   const isTab = path => Boolean(groupOf(path));
   // Tabs are styled by the kit's selection states (.zzz-sel); its script adds the release blink.
@@ -49,6 +54,17 @@
         const heading=source.createElement('h2');heading.className='group-title';heading.textContent=title;section.append(heading);
         for(const [id,label] of fields){const field=main.querySelector('#'+id);if(!field)continue;const row=field.closest('label');row.querySelector('span').firstChild.textContent=label;section.append(row);}
         if(section.querySelector('label'))form.insertBefore(section,form.querySelector('button[type=submit]'));
+      }
+      if (source.getElementById('zzz-linux-boot') || document.getElementById('zzz-linux-boot')) {
+        enableLinux();
+        const section = source.createElement('section');
+        section.className = 'settings-group';
+        section.dataset.section = 'linux';
+        const heading = source.createElement('h2');
+        heading.className = 'group-title';
+        heading.textContent = 'Linux';
+        section.append(heading);
+        form.insertBefore(section, form.querySelector('button[type=submit]'));
       }
       form.querySelector('.section')?.remove();
     }
@@ -172,6 +188,15 @@
     const adopted = document.adoptNode(next);
     main.replaceWith(adopted); main = adopted;
     page = path; mark();
+    if (path === '/settings' && source.getElementById('zzz-linux-boot')) {
+      if (!document.getElementById('zzz-linux-boot'))
+        document.body.appendChild(document.adoptNode(source.getElementById('zzz-linux-boot')));
+      if (!document.querySelector('script[src="/ui/linux-panel.js"]')) {
+        const s = document.createElement('script');
+        s.src = '/ui/linux-panel.js';
+        document.body.appendChild(s);
+      }
+    }
     if (push) history.pushState(null, '', path);
     // Each page's script runs in its own scope, so their top-level names don't collide.
     for (const code of scripts) {

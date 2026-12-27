@@ -339,169 +339,27 @@
     if (!S.autoRefresh) return;
     S.poll = setInterval(function () {
       if (S.busy || document.hidden) return;
-      if (!fallback && !S.active) return;
+      if (!visible()) return;
       refresh(true);
     }, 15000);
   }
 
   /* ---------------- kit integration ---------------- */
 
-  function findRail() {
-    var all = document.querySelectorAll("div,nav,ul,aside,section");
-    var best = null, bestArea = Infinity;
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el.contains(panel)) continue;
-      var t = el.textContent || "";
-      if (t.indexOf("Language") < 0 || t.indexOf("Connection") < 0) continue;
-      var r = el.getBoundingClientRect();
-      if (r.width < 70 || r.width > 380 || r.height < 80) continue;
-      var area = r.width * r.height;
-      if (area < bestArea) { bestArea = area; best = el; }
-    }
-    return best;
+  function sectionHost() {
+    return document.querySelector('main [data-section="linux"]');
   }
-
-  function itemFor(railEl, label) {
-    var nodes = railEl.querySelectorAll("*");
-    var found = null;
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i];
-      if ((n.textContent || "").trim() !== label) continue;
-      if (n.querySelector("input,select,textarea")) continue;
-      found = n;
-    }
-    return found;
+  function visible() {
+    var sec = panel && panel.closest('[data-section]');
+    return !!sec && !sec.hidden && document.body.contains(sec);
   }
-
-  function contentHost(railEl) {
-    var anchor = document.getElementById("language") || document.querySelector("select");
-    if (!anchor) return null;
-    var rr = railEl.getBoundingClientRect();
-    var node = anchor, best = null;
-    while (node && node !== document.body) {
-      var r = node.getBoundingClientRect();
-      if (r.left >= rr.right - 12 && r.width > rr.width * 1.4 && r.height > 120) best = node;
-      node = node.parentElement;
-    }
-    return best;
-  }
-
   function mount() {
-    if (S.mounting) return;
-    S.mounting = true;
-    try {
-      rail = findRail();
-      if (!rail) { mountFallback(); return; }
-
-      var lang = itemFor(rail, "Language");
-      var conn = itemFor(rail, "Connection") || itemFor(rail, "YouTube Playback");
-      if (!lang || !conn) { mountFallback(); return; }
-
-      railList = conn.parentElement;
-      if (!railList || !railList.contains(lang)) { mountFallback(); return; }
-
-      activeClasses = [];
-      for (var i = 0; i < lang.classList.length; i++) {
-        var c = lang.classList[i];
-        if (!conn.classList.contains(c)) activeClasses.push(c);
-      }
-      usesAria = lang.hasAttribute("aria-selected");
-
-      if (!item || !railList.contains(item)) {
-        item = conn.cloneNode(true);
-        item.removeAttribute("id");
-        item.removeAttribute("aria-controls");
-        item.setAttribute("data-zz-linux", "1");
-        setLabel(item, "Linux");
-        if (item.tagName !== "BUTTON" && item.tagName !== "A") {
-          item.setAttribute("role", "tab");
-          item.setAttribute("tabindex", "0");
-        }
-        item.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); select(); });
-        item.addEventListener("keydown", function (ev) {
-          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(); }
-        });
-        railList.appendChild(item);
-      }
-
-      host = contentHost(rail);
-      if (!host) { mountFallback(); return; }
-
-      if (!panel) { panel = build(); }
-      panel.classList.remove("zzz-linux--fallback");
-      if (panel.parentElement !== host) host.appendChild(panel);
-      panel.style.display = "none";
-      fallback = false;
-      S.injected = true;
-
-      if (!rail.__zzLinuxBound) {
-        rail.__zzLinuxBound = true;
-        rail.addEventListener("click", function (ev) {
-          var t = ev.target;
-          if (item && (t === item || item.contains(t))) return;
-          deselect();
-        }, true);
-      }
-      paint();
-    } finally {
-      S.mounting = false;
-    }
-  }
-
-  function mountFallback() {
-    fallback = true;
+    var host = sectionHost();
+    if (!host) return;               // не вкладка General — ничего не делаем, никакого fallback
     if (!panel) panel = build();
-    panel.classList.add("zzz-linux--fallback");
-    var form = document.getElementById("settings") || document.querySelector("main") || document.body;
-    if (panel.parentElement !== form) form.appendChild(panel);
-    panel.style.display = "";
-    S.injected = true;
+    if (panel.parentElement !== host) host.appendChild(panel);
     paint();
-  }
-
-  function select() {
-    if (!item || !host || !panel) return;
-    S.active = true;
-    var siblings = railList.children;
-    for (var i = 0; i < siblings.length; i++) {
-      var s = siblings[i];
-      for (var j = 0; j < activeClasses.length; j++) s.classList.remove(activeClasses[j]);
-      if (usesAria) s.setAttribute("aria-selected", s === item ? "true" : "false");
-    }
-    for (var k = 0; k < activeClasses.length; k++) item.classList.add(activeClasses[k]);
-    if (usesAria) item.setAttribute("aria-selected", "true");
-
-    var kids = host.children;
-    for (var n = 0; n < kids.length; n++) {
-      var ch = kids[n];
-      if (ch === panel) continue;
-      if (ch.getAttribute("data-zz-prev") === null) ch.setAttribute("data-zz-prev", ch.style.display || "");
-      ch.style.display = "none";
-    }
-    panel.style.display = "";
-    panel.scrollTop = 0;
-    refresh(true);
-  }
-
-  function deselect() {
-    if (!S.active) return;
-    S.active = false;
-    disarm();
-    if (item) {
-      for (var j = 0; j < activeClasses.length; j++) item.classList.remove(activeClasses[j]);
-      if (usesAria) item.setAttribute("aria-selected", "false");
-    }
-    if (panel) panel.style.display = "none";
-    if (host) {
-      var kids = host.children;
-      for (var n = 0; n < kids.length; n++) {
-        var ch = kids[n];
-        if (ch === panel) continue;
-        var prev = ch.getAttribute("data-zz-prev");
-        if (prev !== null) { ch.style.display = prev; ch.removeAttribute("data-zz-prev"); }
-      }
-    }
+    if (visible()) refresh(true);
   }
 
   /* ---------------- boot ---------------- */
@@ -510,15 +368,7 @@
   function ensure() {
     clearTimeout(reMountTimer);
     reMountTimer = setTimeout(function () {
-      var railGone = !item || !document.body.contains(item);
-      var panelGone = !panel || !document.body.contains(panel);
-      if (railGone || panelGone) {
-        var wasActive = S.active;
-        S.active = false;
-        item = null;
-        mount();
-        if (wasActive && !fallback) select();
-      }
+      if (!panel || !document.body.contains(panel)) { panel = null; mount(); }
     }, 120);
   }
 
@@ -537,6 +387,9 @@
     mo.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && (S.active || fallback)) refresh(true);
+    });
+    document.addEventListener('zzz:leave', function () {
+      clearInterval(S.poll); S.poll = null; panel = null;
     });
     window.addEventListener("beforeunload", function () { clearInterval(S.poll); clearTimeout(S.armTimer); });
   }
