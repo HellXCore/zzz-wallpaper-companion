@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' internal/companion/app.go | head -n1)
 BUILD=$(date -u +%Y%m%d.%H%M%S)
-PKG=github.com/Garruvex/zzz-wallpaper-companion/internal/companion
+PKG=github.com/HellXCore/zzz-wallpaper-companion/internal/companion
 LDFLAGS="-s -w -X $PKG.version=$VERSION -X $PKG.buildNumber=$BUILD"
 for a in "$@"; do [[ $a == --test ]] && go test ./...; done
 go build -trimpath -ldflags "$LDFLAGS" -o dist/zzz-wallpaper-companion ./cmd/companion
