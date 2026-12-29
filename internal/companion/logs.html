@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runtime log — ZZZ Wallpaper Companion</title>
+<style>
+:root{color-scheme:dark;--bg:#0c0e10;--panel:#14171a;--line:#2a2f33;--txt:#e8ecec;--dim:#8a9296;--lime:#d8f51b;--green:#4ade80;--amber:#f5c542;--red:#ff5c5c;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 "Segoe UI",Arial,sans-serif}
+.bar{height:5px;background:var(--lime)}.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 40px}
+.kicker{display:inline-block;background:var(--lime);color:#111;font-weight:800;font-size:11px;letter-spacing:.14em;text-transform:uppercase;padding:3px 10px;border-radius:999px}
+h1{font-size:26px;font-style:italic;margin:10px 0 4px}h1 em{color:var(--lime)}
+.sub{color:var(--dim);margin:0 0 18px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--dim);border-radius:999px;padding:5px 12px;font:700 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+.chip.on{color:#111;background:var(--lime);border-color:var(--lime)}
+.chip.live{cursor:default;color:var(--green);border-color:var(--green)}.chip.live.off{color:var(--amber);border-color:var(--amber)}
+select,input[type=search]{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 10px;font:inherit}
+input[type=search]{flex:1;min-width:160px}
+button.act{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer}
+button.act:hover{border-color:var(--lime);color:var(--lime)}
+label.scroll{color:var(--dim);display:flex;gap:6px;align-items:center;font-size:12px}
+#log{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;height:62vh;overflow-y:auto;font:12.5px/1.7 var(--mono)}
+.row{display:flex;gap:10px;align-items:baseline;padding:1px 4px;border-radius:6px}
+.row:hover{background:#1b1f23}
+.t{color:var(--dim);flex:none}.lv{flex:none;width:52px;font-weight:800}
+.lv.DEBUG{color:var(--dim)}.lv.INFO{color:var(--green)}.lv.WARN{color:var(--amber)}.lv.ERROR{color:var(--red)}
+.cp{flex:none;color:#7dd3fc;min-width:70px}.m{white-space:pre-wrap}
+.at{color:var(--dim);white-space:nowrap}.at b{color:#a5b4fc;font-weight:600}
+.session{display:flex;align-items:center;gap:12px;color:var(--lime);margin:10px 0 6px;font-weight:700}
+.session::before,.session::after{content:"";height:1px;background:var(--line);flex:1}
+.empty{color:var(--dim);padding:20px;text-align:center}
+.count{color:var(--dim);font-size:12px;margin-left:auto}
+</style></head>
+<body><div class="bar"></div><main class="wrap">
+<span class="kicker">Inter-Knot · Diagnostics</span>
+<h1>Runtime <em>log</em></h1>
+<p class="sub">Live tail of the companion runtime log. The file keeps the same lines in plain text.</p>
+<div class="toolbar">
+  <span class="chip live" id="live">connecting…</span>
+  <button class="chip on" data-l="ALL">all</button>
+  <button class="chip" data-l="DEBUG">debug</button>
+  <button class="chip" data-l="INFO">info</button>
+  <button class="chip" data-l="WARN">warn</button>
+  <button class="chip" data-l="ERROR">error</button>
+  <select id="comp"><option value="">all components</option></select>
+  <input type="search" id="q" placeholder="Filter text…">
+  <button class="act" id="pause">Pause</button>
+  <button class="act" id="download">Download</button>
+  <button class="act" id="clear">Clear view</button>
+  <label class="scroll"><input type="checkbox" id="follow" checked>follow</label>
+  <span class="count" id="count"></span>
+</div>
+<div id="log"><div class="empty">Waiting for entries…</div></div>
+</main>
+<script>
+"use strict";
+var entries=[],lastSeq=0,level="ALL",paused=false,comps={};
+var box=document.getElementById("log"),live=document.getElementById("live"),
+    compSel=document.getElementById("comp"),q=document.getElementById("q"),
+    follow=document.getElementById("follow"),count=document.getElementById("count");
+function visible(e){
+  if(level!=="ALL"&&e.level!==level)return false;
+  if(compSel.value&&e.component!==compSel.value)return false;
+  var needle=q.value.trim().toLowerCase();
+  if(needle){
+    var hay=(e.msg+" "+e.component+" "+(e.attrs||[]).map(function(a){return a.k+"="+a.v}).join(" ")).toLowerCase();
+    if(hay.indexOf(needle)<0)return false;
+  }
+  return true;
+}
+function row(e){
+  if(e.component==="app"&&e.msg==="session start"){
+    var d=document.createElement("div");d.className="session";
+    d.textContent="session · "+(e.attrs||[]).map(function(a){return a.k+"="+a.v}).join(" ");
+    return d;
+  }
+  var r=document.createElement("div");r.className="row";
+  var t=document.createElement("span");t.className="t";t.textContent=e.time.slice(11,19);
+  var lv=document.createElement("span");lv.className="lv "+e.level;lv.textContent=e.level;
+  var cp=document.createElement("span");cp.className="cp";cp.textContent=e.component;
+  var m=document.createElement("span");m.className="m";m.textContent=e.msg;
+  r.append(t,lv,cp,m);
+  (e.attrs||[]).forEach(function(a){
+    var s=document.createElement("span");s.className="at";
+    var b=document.createElement("b");b.textContent=a.k;s.append(b,document.createTextNode("="+a.v));
+    r.append(s);
+  });
+  return r;
+}
+function render(){
+  box.textContent="";var shown=0;
+  entries.forEach(function(e){if(visible(e)){box.append(row(e));shown++;}});
+  if(!shown){var d=document.createElement("div");d.className="empty";d.textContent="Nothing matches the current filters.";box.append(d);}
+  count.textContent=shown+" / "+entries.length;
+  if(follow.checked)box.scrollTop=box.scrollHeight;
+}
+function add(e){
+  if(e.seq<=lastSeq)return;
+  lastSeq=e.seq;entries.push(e);
+  if(entries.length>5000)entries=entries.slice(-5000);
+  if(!comps[e.component]){comps[e.component]=true;var o=document.createElement("option");o.value=e.component;o.textContent=e.component;compSel.append(o);}
+  if(paused)return;
+  if(visible(e)){
+    var empty=box.querySelector(".empty");if(empty)empty.remove();
+    box.append(row(e));
+    while(box.children.length>5000)box.firstChild.remove();
+    if(follow.checked)box.scrollTop=box.scrollHeight;
+  }
+  count.textContent=box.children.length+" / "+entries.length;
+}
+document.querySelectorAll("[data-l]").forEach(function(b){
+  b.addEventListener("click",function(){
+    document.querySelectorAll("[data-l]").forEach(function(x){x.classList.remove("on")});
+    b.classList.add("on");level=b.getAttribute("data-l");render();
+  });
+});
+compSel.addEventListener("change",render);
+q.addEventListener("input",render);
+document.getElementById("pause").addEventListener("click",function(){
+  paused=!paused;this.textContent=paused?"Resume":"Pause";
+  live.classList.toggle("off",paused);
+  live.textContent=paused?"paused":(es&&es.readyState===1?"live":"reconnecting…");
+  if(!paused)render();
+});
+document.getElementById("clear").addEventListener("click",function(){entries=[];render();});
+document.getElementById("download").addEventListener("click",function(){
+  var text=entries.map(function(e){
+    return e.time+" "+e.level+" "+e.component+" "+e.msg+(e.attrs||[]).map(function(a){return " "+a.k+"="+a.v}).join("");
+  }).join("\n");
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));
+  a.download="companion-log.txt";a.click();URL.revokeObjectURL(a.href);
+});
+var es=new EventSource("/ui/logs/stream");
+es.onopen=function(){if(!paused){live.classList.remove("off");live.textContent="live";}};
+es.onerror=function(){live.classList.add("off");live.textContent=paused?"paused":"reconnecting…";};
+es.onmessage=function(ev){try{add(JSON.parse(ev.data));}catch(e){}};
+</script></body></html>

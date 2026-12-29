@@ -735,9 +735,13 @@
   "zh-CN": "右",
   "zh-TW": "右"
  },
+ "Runtime log": {
+  "zh-CN": "右",
+  "zh-TW": "右"
+ },
  "Save": {
-  "zh-CN": "保存",
-  "zh-TW": "儲存"
+  "zh-CN": "运行日志",
+  "zh-TW": "執行日誌"
  },
  "Save calendar": {
   "zh-CN": "保存日历",

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,6 +30,7 @@ const stableBaseURL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download
 const (
 	ytDLPInstallTimeout  = 30 * time.Minute
 	ytDLPChecksumTimeout = 30 * time.Second
+	resolveAttempts      = 2
 )
 
 var downloadStallTimeout = 60 * time.Second
@@ -184,6 +184,49 @@ func (r *Resolver) ensureLocked(ctx context.Context) error {
 	return r.download(ctx)
 }
 
+// transientYTDLP whitelists network-shaped failures. Bot checks, unavailable
+// or private videos never match, so they are reported on the first attempt.
+func transientYTDLP(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	for _, s := range []string{
+		"timed out", "try again later", "http error 5", "unable to download",
+		"connection reset", "temporary failure", "network is unreachable",
+		"incomplete read", "unexpected eof",
+	} {
+		if strings.Contains(m, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// runWithRetry gives transient upstream failures one more attempt while the
+// request context is alive. The lock is released between attempts, so a
+// staged update can swap in mid-retry.
+func (r *Resolver) runWithRetry(ctx context.Context, args ...string) ([]byte, error) {
+	var lastErr error
+	for attempt := 1; attempt <= resolveAttempts; attempt++ {
+		output, err := r.run(ctx, args...)
+		if err == nil {
+			return output, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || attempt == resolveAttempts || !transientYTDLP(err) {
+			break
+		}
+		ytdlpLog.Warn("transient failure, retrying", "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(attempt) * time.Second):
+		}
+	}
+	return nil, lastErr
+}
+
 // requireReady never downloads on a request's short deadline: a missing
 // binary starts a background install and the request fails fast instead.
 func (r *Resolver) requireReady() error {
@@ -203,10 +246,10 @@ func (r *Resolver) installInBackground() {
 		ctx, cancel := context.WithTimeout(context.Background(), ytDLPInstallTimeout)
 		defer cancel()
 		if err := r.Ensure(ctx); err != nil {
-			log.Printf("yt-dlp install: %v", err)
+			ytdlpLog.Error("yt-dlp install failed", "err", err)
 			return
 		}
-		log.Print("yt-dlp is ready")
+		ytdlpLog.Info("yt-dlp installed")
 	}()
 }
 
@@ -260,7 +303,11 @@ func (r *Resolver) Update(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.swapIn(staged)
+	if err := r.swapIn(staged); err != nil {
+		return err
+	}
+	ytdlpLog.Info("yt-dlp updated", "channel", channel)
+	return nil
 }
 
 // swapIn runs under r.mu, so no resolve is executing the live binary.
@@ -404,7 +451,7 @@ func (r *Resolver) Resolve(ctx context.Context, id string, hlsCompatibilityMode 
 		// even when their video track is compatible.
 		format = "269/best[protocol=m3u8][acodec=none][height<=144]"
 	}
-	output, err := r.run(ctx, "--no-playlist", "--no-warnings", "--socket-timeout", "15", "--extractor-retries", "2", "--dump-single-json", "--format", format, "https://www.youtube.com/watch?v="+id)
+	output, err := r.runWithRetry(ctx, "--no-playlist", "--no-warnings", "--socket-timeout", "15", "--extractor-retries", "2", "--dump-single-json", "--format", format, "https://www.youtube.com/watch?v="+id)
 	if err != nil {
 		return resolvedMedia{}, err
 	}
@@ -460,7 +507,7 @@ func (r *Resolver) Playlist(ctx context.Context, id string) ([]playlistItem, err
 	if err := r.requireReady(); err != nil {
 		return nil, err
 	}
-	output, err := r.run(ctx, "--flat-playlist", "--dump-single-json", "--playlist-end", "500", "https://www.youtube.com/playlist?list="+id)
+	output, err := r.runWithRetry(ctx, "--flat-playlist", "--dump-single-json", "--playlist-end", "500", "https://www.youtube.com/playlist?list="+id)
 	if err != nil {
 		return nil, err
 	}

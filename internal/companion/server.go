@@ -117,6 +117,9 @@ func newAPIServer(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManager
 		"GET /ui/shell.js":            http.HandlerFunc(companionShell),
 		"GET /ui/linux-panel.js":      http.HandlerFunc(companionLinuxPanel),
 		"GET /ui/zzz/zzz_ui.js":       http.HandlerFunc(companionKit),
+		"GET /logs":                   http.HandlerFunc(s.logsPage),
+		"GET /ui/logs/recent":         http.HandlerFunc(s.logsRecent),
+		"GET /ui/logs/stream":         http.HandlerFunc(s.logsStream),
 		"GET /games":                  http.HandlerFunc(s.gamesPage),
 		"POST /games/rename":          http.HandlerFunc(s.renameGame),
 		"GET /ui/language":            http.HandlerFunc(s.getLanguage),
@@ -330,7 +333,11 @@ func (s *APIServer) resolve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
 	compatibilityMode := r.URL.Query().Get("hlsCompat") == "1"
+	start := time.Now()
 	result, err := s.resolver.Resolve(ctx, id, compatibilityMode)
+	if err != nil && !errors.Is(err, errYTDLPInstalling) && ctx.Err() == nil {
+		ytdlpLog.Warn("resolve failed", "id", id, "elapsed", time.Since(start).Round(time.Millisecond), "err", err)
+	}
 	if errors.Is(err, errYTDLPInstalling) {
 		w.Header().Set("Retry-After", "15")
 		writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -340,6 +347,7 @@ func (s *APIServer) resolve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	ytdlpLog.Debug("resolved", "id", id, "height", result.Height, "live", result.IsLive)
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -461,6 +469,9 @@ func (s *APIServer) transcode(w http.ResponseWriter, r *http.Request) {
 	}
 	height := s.config.Get().TranscodeHeight
 	bitrate, maxrate, bufferSize := transcodeVideoRates(height)
+
+	ffmpegLog.Info("transcode started", "id", id, "height", height)
+
 	cmd := exec.CommandContext(streamContext, ffmpegPath,
 		"-hide_banner", "-loglevel", "warning",
 		"-fflags", "+discardcorrupt",
@@ -485,11 +496,12 @@ func (s *APIServer) transcode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "FFmpeg could not start")
 		return
 	}
+
 	closeJob, err := attachKillOnCloseJob(cmd)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		log.Printf("FFmpeg process guard failed: %v", err)
+		ffmpegLog.Error("process guard", "err", err)
 		writeError(w, http.StatusInternalServerError, "FFmpeg process guard could not start")
 		return
 	}
@@ -503,10 +515,10 @@ func (s *APIServer) transcode(w http.ResponseWriter, r *http.Request) {
 	_, copyErr := io.Copy(w, stdout)
 	waitErr := cmd.Wait()
 	if copyErr != nil && streamContext.Err() == nil {
-		log.Printf("FFmpeg stream copy: %v", copyErr)
+		ffmpegLog.Warn("stream copy", "err", copyErr)
 	}
 	if waitErr != nil && streamContext.Err() == nil {
-		log.Printf("FFmpeg stopped: %v", waitErr)
+		ffmpegLog.Warn("transcode stopped", "err", waitErr)
 	}
 }
 
@@ -652,7 +664,7 @@ var settingsTemplate = template.Must(template.New("settings").Funcs(template.Fun
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ZZZ Wallpaper Companion</title><style>
 :root{color-scheme:dark;font-family:Segoe UI,Arial,sans-serif;background:#111315;color:#f3f4f4}body{margin:0}.bar{height:5px;background:#d8f51b}.wrap{max-width:620px;margin:0 auto;padding:36px 22px}h1{font-size:25px;margin:0 0 7px}.sub{color:#aeb5b8;margin:0 0 30px}.section{border-top:1px solid #34383a;padding:22px 0}label{display:grid;grid-template-columns:1fr 190px;gap:18px;align-items:center;margin:0 0 18px}small{display:block;color:#949b9e;margin-top:4px}.warning{color:#d8f51b}input,select{box-sizing:border-box;width:100%;background:#1c2022;color:#fff;border:1px solid #4a5053;padding:9px;border-radius:4px;font:inherit}input[type=checkbox]{width:auto;justify-self:end}button{background:#d8f51b;color:#171717;border:0;padding:10px 18px;border-radius:4px;font-weight:700;cursor:pointer}.status{margin-left:12px;color:#aeb5b8}@media(max-width:520px){label{grid-template-columns:1fr}}
-</style><link rel="stylesheet" href="/ui/theme.css"><script defer src="/ui/shell.js"></script>{{if linux}}<script defer src="/ui/linux-panel.js"></script>{{end}}<script src="/ui/api.js"></script></head><body>{{if linux}}<div id="zzz-linux-boot" hidden data-patch="/wallpaper/patch" data-health="/api/health" data-version="{{companionVersion}}" data-build="{{companionBuild}}"></div>{{end}}<div class="bar"></div><main class="wrap"><h1>ZZZ Wallpaper Companion</h1><p class="sub">Version {{companionVersion}} · Build {{companionBuild}} · Protocol {{protocolRange}}</p>{{if .ConnectionWarning}}<p class="warning" role="alert">{{.ConnectionWarning}}</p>{{end}}{{if not .ConnectionWarning}}<p><a href="/dates" style="color:#d8f51b">Important Dates — birthdays and personal events</a></p><p><a href="/holidays" style="color:#d8f51b">Public Holidays — country and region</a></p><p><a href="/games" style="color:#d8f51b">Games — add games, play them on the TV, manage saves</a></p>{{if apiDocs}}<p><a href="/docs" style="color:#d8f51b">API Explorer — local documentation</a></p>{{end}}{{end}}<form id="settings" novalidate><div class="section">
+</style><link rel="stylesheet" href="/ui/theme.css"><script defer src="/ui/shell.js"></script>{{if linux}}<script defer src="/ui/linux-panel.js"></script>{{end}}<script src="/ui/api.js"></script></head><body>{{if linux}}<div id="zzz-linux-boot" hidden data-patch="/wallpaper/patch" data-health="/api/health" data-version="{{companionVersion}}" data-build="{{companionBuild}}"></div>{{end}}<div class="bar"></div><main class="wrap"><h1>ZZZ Wallpaper Companion</h1><p class="sub">Version {{companionVersion}} · Build {{companionBuild}} · Protocol {{protocolRange}}</p>{{if .ConnectionWarning}}<p class="warning" role="alert">{{.ConnectionWarning}}</p>{{end}}{{if not .ConnectionWarning}}<p><a href="/dates" style="color:#d8f51b">Important Dates — birthdays and personal events</a></p><p><a href="/holidays" style="color:#d8f51b">Public Holidays — country and region</a></p><p><a href="/games" style="color:#d8f51b">Games — add games, play them on the TV, manage saves</a></p><p><a href="/logs" style="color:#d8f51b">Runtime log — live diagnostics</a></p>{{if apiDocs}}<p><a href="/docs" style="color:#d8f51b">API Explorer — local documentation</a></p>{{end}}{{end}}<form id="settings" novalidate><div class="section">
 {{if not .ConnectionWarning}}<label><span>Language</span><select id="language"><option value=""{{if eq languageChoice ""}} selected{{end}}>{{systemlanguage}}</option><option value="en" translate="no"{{if eq languageChoice "en"}} selected{{end}}>English</option><option value="zh-CN" translate="no"{{if eq languageChoice "zh-CN"}} selected{{end}}>简体中文</option><option value="zh-TW" translate="no"{{if eq languageChoice "zh-TW"}} selected{{end}}>繁體中文</option></select></label>{{end}}
 <label><span>Companion port<small>Default 8765. Use the same port in the wallpaper's settings. Takes effect after a restart.</small></span><input id="port" type="number" min="1024" max="65535" value="{{.Port}}"></label>
 <label><span>Maximum resolution<small>Higher uses more bandwidth and GPU memory.</small></span><select id="height">{{range $v := heights}}<option>{{$v}}</option>{{end}}</select></label>

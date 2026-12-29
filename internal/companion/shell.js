@@ -40,12 +40,13 @@
     main.querySelector('.sub')?.remove();
     const heading = main.querySelector('h1');
     if (heading) { heading.className='visually-hidden'; heading.nextElementSibling?.matches('p:not([id]):not([role])') && heading.nextElementSibling.remove(); }
-    if(path==='/settings') for(const link of [...main.querySelectorAll('p > a')]) if(isTab(link.getAttribute('href'))) link.parentElement.remove();
+    const utility = ['/logs', '/docs'];
+    if(path==='/settings') for(const link of [...main.querySelectorAll('p > a')]){const href=link.getAttribute('href');if(isTab(href)||utility.includes(href))link.parentElement.remove();}
     if (path === '/settings') {
       const form=main.querySelector('#settings');
       const groups=[
         ['language','Language',[['language','Language']]],
-        ['startup','Startup & Updates',[['startup','Start with Windows'],['autoUpdate','Automatic Updates']]],
+        ['startup','Startup & Updates',[['startup',companionBuildInfo.os==='windows'?'Start with Windows':'Start with system'],['autoUpdate','Automatic Updates']]],
         ['youtube','YouTube Playback',[['height','Video Resolution'],['transcodeHeight','Live Stream Resolution'],['channel','YouTube Downloader Update Channel']]],
         ['connection','Connection',[['port','Companion Port']]]
       ];
@@ -158,7 +159,11 @@
   nav.append(arrow(-1),items,arrow(1));shell.append(nav,main);
   mark();
 
-  const footer=document.createElement('footer');footer.className='shell-footer';footer.textContent=t('Version {version} · Build {build}', { version: companionBuildInfo.version, build: companionBuildInfo.build });
+  const footer=document.createElement('footer');footer.className='shell-footer';
+  const logsLink=document.createElement('a');logsLink.href='/logs';logsLink.className='footer-log';logsLink.textContent=t('Runtime log');
+  const versionText=document.createElement('span');versionText.textContent=t('Version {version} · Build {build}', { version: companionBuildInfo.version, build: companionBuildInfo.build });
+  footer.append(logsLink,' · ',versionText);
+
   document.body.querySelector('.bar')?.remove();document.body.prepend(header,shell);document.body.append(footer);
 
   let visit = 0;

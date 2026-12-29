@@ -311,3 +311,7 @@ grid-template-columns:repeat(7,1fr);grid-template-areas:"l2 . . . . . r2" "l1 . 
 .keys-foot{display:flex;align-items:center;gap:14px;margin:14px 0 0}
 .keys-foot small{flex:1;color:#7d8187;font-size:13px}
 @media(max-width:720px){.keys-cell,.keys-columns span{width:150px}}
+/* Shell footer: runtime-log link (created by shell.js). */
+.footer-log{color:#9a9a9a;text-decoration:none;font-weight:800}
+.footer-log:hover,.footer-log:focus-visible{color:var(--accent)}
+.footer-log:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}

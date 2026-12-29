@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -433,7 +432,7 @@ func applyWallpaperPatch(dataDir string) (wallpaperPatchStatus, error) {
 	if err := writeFileAtomic(index, []byte(injectShim(string(body)))); err != nil {
 		return st, err
 	}
-	log.Printf("wallpaper media fix applied (v%d): %s", patchVersion, index)
+	patchLog.Info("media fix applied", "version", patchVersion, "path", index)
 	return wallpaperStatus(dataDir), nil
 }
 
@@ -450,6 +449,7 @@ func revertWallpaperPatch(dataDir string) (wallpaperPatchStatus, error) {
 			return st, err
 		}
 		_ = os.Remove(backup)
+		patchLog.Info("media fix reverted", "path", index)
 		return wallpaperStatus(dataDir), nil
 	}
 	body, err := os.ReadFile(index)
@@ -459,6 +459,7 @@ func revertWallpaperPatch(dataDir string) (wallpaperPatchStatus, error) {
 	if err := writeFileAtomic(index, []byte(shimBlockRe.ReplaceAllString(string(body), ""))); err != nil {
 		return st, err
 	}
+	patchLog.Info("media fix reverted", "path", index)
 	return wallpaperStatus(dataDir), nil
 }
 
@@ -479,7 +480,7 @@ func wallpaperPatchLoop(dataDir string, quit <-chan struct{}) {
 			return
 		}
 		if _, err := applyWallpaperPatch(dataDir); err != nil {
-			log.Printf("wallpaper media fix: %v", err)
+			patchLog.Warn("media fix re-apply failed", "err", err)
 		}
 	}
 	check()

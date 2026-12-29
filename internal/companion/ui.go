@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 )
 
 //go:embed theme.css
@@ -80,8 +81,8 @@ func companionLinuxPanel(w http.ResponseWriter, _ *http.Request) {
 }
 
 func companionShell(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	info, _ := json.Marshal(map[string]any{"version": version, "build": buildNumber, "defaults": defaultSettings()})
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	info, _ := json.Marshal(map[string]any{"version": version, "build": buildNumber, "os": runtime.GOOS, "defaults": defaultSettings()})
 	io.WriteString(w, "const companionBuildInfo = "+string(info)+";\n")
 	io.WriteString(w, shellJS)
 	io.WriteString(w, controlsJS)

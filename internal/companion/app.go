@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -61,17 +60,19 @@ func Run() {
 	if confirmMarker == "" && maybeLaunchPendingUpdate(dataDir) {
 		return
 	}
-	logFile, err := os.OpenFile(filepath.Join(dataDir, "companion.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logWriter, err := setupLogging(dataDir)
 	if err == nil {
-		defer logFile.Close()
-		log.SetOutput(logFile)
+		defer logWriter.Close()
 	}
-	log.Printf("starting ZZZ Wallpaper Companion %s (build %s)", version, buildNumber)
+	appLog.Info("session start",
+		"version", version, "build", buildNumber,
+		"os", runtime.GOOS+"/"+runtime.GOARCH, "go", runtime.Version(),
+		"pid", os.Getpid(), "dataDir", dataDir)
 	// GUI builds have no visible stderr. Keep runtime panics and fatal
 	// errors available even when they happen outside the main goroutine.
 	if crashFile, crashErr := os.OpenFile(filepath.Join(dataDir, "crash.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); crashErr == nil {
 		if err := debug.SetCrashOutput(crashFile, debug.CrashOptions{}); err != nil {
-			log.Printf("enable crash log: %v", err)
+			appLog.Warn("enable crash log", "err", err)
 		}
 		crashFile.Close()
 	}
@@ -83,7 +84,7 @@ func Run() {
 	}
 	if config.Get().LaunchOnStartup {
 		if err := setLaunchOnStartup(true); err != nil {
-			log.Printf("refresh startup entry: %v", err)
+			appLog.Warn("refresh startup entry", "err", err)
 		}
 	}
 	resolver := newResolver(dataDir, config)
@@ -97,10 +98,10 @@ func Run() {
 	}
 	settingsPort := listener.Addr().(*net.TCPAddr).Port
 
-	log.Printf("settings page: %s", settingsURL(settingsPort))
+	serverLog.Info("settings page", "url", settingsURL(settingsPort))
 
 	if connectionWarning != "" {
-		log.Print(connectionWarning)
+		serverLog.Warn("connection unavailable", "detail", connectionWarning)
 		go func() {
 			infoDialog("Companion connection unavailable", connectionWarning+" Open Settings from the notification-area icon to fix it.")
 		}()
@@ -115,12 +116,12 @@ func Run() {
 	go func() {
 		if confirmMarker != "" && connectionWarning == "" {
 			if err := os.WriteFile(confirmMarker, []byte("ready\n"), 0o600); err != nil {
-				log.Printf("confirm update: %v", err)
+				updateLog.Warn("confirm update", "err", err)
 			}
 		}
 		err := server.http.Serve(listener)
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("server stopped: %v", err)
+			serverLog.Error("server stopped", "err", err)
 			fatalDialog("Companion could not start", err.Error())
 			requestQuit()
 		}
@@ -130,7 +131,11 @@ func Run() {
 	go wallpaperPatchLoop(dataDir, quit)
 	go func() {
 		if err := runTray(config, dataDir, resolver, updater, requestQuit, settingsPort, connectionWarning); err != nil {
-			log.Printf("tray unavailable: %v", err)
+			if runtime.GOOS == "windows" {
+				trayLog.Warn("tray unavailable", "err", err)
+			} else {
+				trayLog.Debug("tray unavailable", "err", err)
+			}
 		}
 	}()
 
@@ -138,7 +143,7 @@ func Run() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(ctx)
-	log.Print("companion stopped")
+	appLog.Info("companion stopped")
 }
 
 func appDataDir() (string, error) {
@@ -166,21 +171,25 @@ func dependencyLoop(config *ConfigStore, resolver *Resolver, ffmpeg *FFmpegManag
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 		defer cancel()
 		if err := resolver.Update(ctx); err != nil {
-			log.Printf("yt-dlp update: %v", err)
+			if errors.Is(err, errYTDLPUpdating) {
+				ytdlpLog.Debug("update skipped: already running")
+			} else {
+				ytdlpLog.Warn("yt-dlp update failed", "err", err)
+			}
 		} else {
-			log.Print("yt-dlp is ready")
+			ytdlpLog.Info("yt-dlp ready")
 		}
 		if err := ffmpeg.Ensure(ctx); err != nil {
-			log.Printf("FFmpeg setup: %v", err)
+			ffmpegLog.Warn("FFmpeg setup failed", "err", err)
 		} else {
-			log.Print("FFmpeg is ready")
+			ffmpegLog.Info("FFmpeg ready")
 		}
 		if config.Get().AutoUpdate && runtime.GOOS == "windows" {
 			result, err := updater.CheckAndStage(ctx)
 			if err != nil {
-				log.Printf("companion update: %v", err)
+				updateLog.Warn("companion update check", "err", err)
 			} else if result.UpdateStaged {
-				log.Printf("companion %s staged; it will install on next restart", result.LatestVersion)
+				updateLog.Info("companion update staged", "version", result.LatestVersion)
 			}
 		}
 	}
