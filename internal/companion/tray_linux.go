@@ -28,7 +28,7 @@ func runTray(config *ConfigStore, dataDir string, resolver *Resolver, updater *U
 
 		settings := systray.AddMenuItem("Settings", "Open companion settings")
 		updateYTDLP := systray.AddMenuItem("Update yt-dlp", "Update the YouTube resolver")
-		fixWallpaper := systray.AddMenuItem("Fix wallpaper media banner", "Apply the Linux media-integration shim")
+		fixWallpaper := systray.AddMenuItem("Fix wallpaper", "Apply the Linux patch to wallpaper")
 		games := systray.AddMenuItem("Games", "Manage game cartridges")
 		dates := systray.AddMenuItem("Important Dates", "Birthdays and events")
 		holidays := systray.AddMenuItem("Public Holidays", "Country and region")

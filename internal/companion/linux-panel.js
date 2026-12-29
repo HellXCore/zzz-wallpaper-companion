@@ -167,7 +167,7 @@
       '<header class="zl-head">' +
         '<span class="zl-kicker">Inter-Knot · Linux</span>' +
         '<h2 class="zl-title">Platform <em>compatibility</em></h2>' +
-        '<p class="zl-sub">Waywallen and other Linux renderers deliver media events but never send Wallpaper Engine\u2019s <code>mediaintegration</code> property, so the TV shows <b>MEDIA INTEGRATION IS OFF</b> while the track below it keeps updating. The shim restores that property locally and is re-applied after Steam updates the wallpaper.</p>' +
+        '<p class="zl-sub">Waywallen and other Linux renderers deliver track info without Wallpaper Engine\u2019s <code>mediaintegration</code> property, embedded cover data, or color palettes. The shim restores media integration locally, converts album art to data URLs, extracts accent colors, and re-applies automatically after Steam updates.</p>' +
       "</header>" +
 
       '<article class="zl-card">' +
@@ -181,7 +181,7 @@
           '<button type="button" class="zl-btn zl-btn--ghost zl-btn--icon" data-a="copy" title="Copy path" aria-label="Copy workshop path">' + icon("copy") + "</button>" +
         "</div>" +
         '<div class="zl-actions">' +
-          '<button type="button" class="zl-btn zl-btn--primary" data-a="apply">' + icon("bolt") + "<span>Apply fix</span></button>" +
+          '<button type="button" class="zl-btn zl-btn--primary" data-a="apply">' + icon("bolt") + '<span data-r="applyTxt">Apply fix</span>' +
           '<button type="button" class="zl-btn zl-btn--danger" data-a="revert">' + icon("undo") + '<span data-r="revertTxt">Revert</span></button>' +
           '<button type="button" class="zl-btn zl-btn--ghost" data-a="refresh">' + icon("refresh") + "<span>Re-check</span></button>" +
           '<label class="zl-toggle"><input type="checkbox" data-a="auto" checked><span class="zl-track"><span class="zl-knob"></span></span><span>Live status</span></label>' +
@@ -267,9 +267,18 @@
     } else if (st.patched) {
       big.textContent = "Applied";
       big.style.color = "var(--zl-green)";
-      meta.textContent = "Shim present in index.html \u00b7 checked " + ago(S.lastCheck);
+      meta.textContent = "Shim v" + (st.installedVersion || st.version || "?") +
+        " present in index.html \u00b7 checked " + ago(S.lastCheck);
       box.classList.add("zl-state--on");
       chip.classList.add("zl-ok"); chipTxt.textContent = "healthy";
+    } else if (st.installedVersion) {
+      big.textContent = "Outdated";
+      big.style.color = "var(--zl-amber)";
+      meta.textContent = "Shim v" + st.installedVersion + " found \u00b7 bundled v" + (st.version || "?") +
+        (st.auto ? " \u00b7 auto re-apply will update it" : " \u00b7 press Apply fix to update") +
+        " \u00b7 checked " + ago(S.lastCheck);
+      box.classList.add("zl-state--off");
+      chip.classList.add("zl-warn"); chipTxt.textContent = "outdated";
     } else {
       big.textContent = "Not applied";
       big.style.color = "var(--zl-amber)";
@@ -291,7 +300,7 @@
     var refreshBtn = panel.querySelector('[data-a="refresh"]');
     var copyBtn = panel.querySelector('[data-a="copy"]');
     applyBtn.disabled = S.busy || !st || !st.dir || !!st.patched;
-    revertBtn.disabled = S.busy || !st || !st.dir || (!st.patched && !(st.auto === false));
+    revertBtn.disabled = S.busy || !st || !st.dir || (!st.patched && !st.installedVersion && !(st.auto === false));
     refreshBtn.disabled = S.busy;
     copyBtn.disabled = !st || !st.dir;
     revertBtn.classList.toggle("zl-btn--armed", S.armed);
@@ -301,6 +310,7 @@
     if (h) {
       hc.className = "zl-chip " + (h.ready ? "zl-ok" : "zl-warn");
       txt(ref("healthTxt"), h.ready ? "ready" : "warming up");
+      txt(ref("applyTxt"), st && st.installedVersion && !st.patched ? "Update to v" + (st.version || "?") : "Apply fix");
       txt(ref("hVer"), h.version || CFG.version || "\u2014");
       txt(ref("hBuild"), "build " + (CFG.build || "dev"));
       txt(ref("hProto"), "v" + (h.protocolVersion != null ? h.protocolVersion : "?"));

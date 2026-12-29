@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ const (
 	patchBackupName = "index.html.zzz-companion.bak"
 	// Bump whenever the injected JS changes so the auto loop and the Apply
 	// button refresh installs patched by older companions.
-	patchVersion = 5
+	patchVersion = 6
 )
 
 var patchStartMarker = fmt.Sprintf("<!--%s:v%d-->", patchMarker, patchVersion)
@@ -30,6 +31,25 @@ var patchStartMarker = fmt.Sprintf("<!--%s:v%d-->", patchMarker, patchVersion)
 // Matches any previously injected block: v1 had no version suffix (and possibly
 // stray whitespace), so an upgrade replaces the old block, never adds a second.
 var shimBlockRe = regexp.MustCompile(`(?s)<!--\s*` + patchMarker + `(?::v\d+)?\s*-->\s*<script[^>]*>.*?</script>\s*`)
+
+// shimVersionRe captures the version of any installed block; v1 had no suffix.
+var shimVersionRe = regexp.MustCompile(`<!--\s*` + patchMarker + `(?::v(\d+))?\s*-->`)
+
+// detectShimVersion: 0 = no shim, 1 = legacy block without a version suffix.
+func detectShimVersion(html string) int {
+	m := shimVersionRe.FindStringSubmatch(html)
+	if m == nil {
+		return 0
+	}
+	if m[1] == "" {
+		return 1
+	}
+	v, err := strconv.Atoi(m[1])
+	if err != nil || v < 1 {
+		return 1
+	}
+	return v
+}
 
 // Waywallen/owe-web delivers MPRIS media events but never sends Wallpaper
 // Engine's `mediaintegration` general property, so the TV shows
@@ -312,12 +332,14 @@ func findWallpaperDir() string {
 }
 
 type wallpaperPatchStatus struct {
-	Supported bool   `json:"supported"`
-	Dir       string `json:"dir,omitempty"`
-	Patched   bool   `json:"patched"`
-	Auto      bool   `json:"auto"`
-	Version   int    `json:"version,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Supported        bool   `json:"supported"`
+	Dir              string `json:"dir,omitempty"`
+	Patched          bool   `json:"patched"` // current version present
+	Auto             bool   `json:"auto"`
+	Version          int    `json:"version,omitempty"`          // bundled (target) version
+	InstalledVersion int    `json:"installedVersion,omitempty"` // 0 = no shim found
+	Outdated         bool   `json:"outdated,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 func patchStateFile(dataDir string) string { return filepath.Join(dataDir, "wallpaper-patch.json") }
@@ -354,8 +376,11 @@ func wallpaperStatus(dataDir string) wallpaperPatchStatus {
 		st.Error = err.Error()
 		return st
 	}
+	html := string(body)
+	st.InstalledVersion = detectShimVersion(html)
 	// "Patched" means the CURRENT version, so a bump refreshes old installs.
-	st.Patched = strings.Contains(string(body), patchStartMarker)
+	st.Patched = strings.Contains(html, patchStartMarker)
+	st.Outdated = st.InstalledVersion > 0 && st.InstalledVersion != patchVersion
 	return st
 }
 
