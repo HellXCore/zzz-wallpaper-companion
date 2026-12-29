@@ -37,6 +37,7 @@ var downloadStallTimeout = 60 * time.Second
 
 var (
 	errYTDLPInstalling = errors.New("yt-dlp is still downloading; YouTube will be available when it finishes")
+	errYTDLPUpdating   = errors.New("yt-dlp update is already running")
 	errDownloadStalled = errors.New("yt-dlp download stalled")
 )
 
@@ -47,6 +48,7 @@ type Resolver struct {
 	downloadClient *http.Client
 	settings       *ConfigStore
 	installing     atomic.Bool
+	updating       atomic.Bool // serializes Update; the old mu no longer does
 	baseURL        string
 }
 
@@ -213,27 +215,74 @@ func (r *Resolver) Ready() bool {
 	return err == nil
 }
 
+// Update refreshes yt-dlp without blocking resolves: the download and the
+// self-update run on a staged copy next to the live binary; r.mu is held
+// only for the final swap, so a resolve never queues behind a download.
 func (r *Resolver) Update(ctx context.Context) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, err := os.Stat(r.path); errors.Is(err, os.ErrNotExist) {
-		return r.download(ctx)
+	if !r.updating.CompareAndSwap(false, true) {
+		return errYTDLPUpdating
 	}
-	if err := r.ensureLocked(ctx); err != nil {
+	defer r.updating.Store(false)
+	if !r.Ready() {
+		// First install: resolves fail fast with errYTDLPInstalling meanwhile.
+		return r.Ensure(ctx)
+	}
+	dir := filepath.Dir(r.path)
+	if leftovers, _ := filepath.Glob(filepath.Join(dir, "ytdlp-update-*")); len(leftovers) > 0 {
+		for _, p := range leftovers {
+			_ = os.RemoveAll(p) // staging left behind by a crash or an AV lock
+		}
+	}
+	stageDir, err := os.MkdirTemp(dir, "ytdlp-update-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
+	staged := filepath.Join(stageDir, ytdlpBinaryName())
+	if err := copyExecutable(r.path, staged); err != nil {
 		return err
 	}
 	channel := r.settings.Get().UpdateChannel
-	cmd := exec.CommandContext(ctx, r.path, "--update-to", channel)
+	cmd := exec.CommandContext(ctx, staged, "--update-to", channel)
 	hideCommandWindow(cmd)
-	cmd.Dir = filepath.Dir(r.path)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("yt-dlp update failed: %w: %s", err, strings.TrimSpace(string(output)))
+	cmd.Dir = stageDir // yt-dlp updates the copy in place; the live file is untouched
+	if output, err := cmd.CombinedOutput(); err != nil {
+		// The live binary may be too broken to self-update; fetch a fresh
+		// release into staging instead of repairing under the lock.
+		if dlErr := r.downloadTo(ctx, staged); dlErr != nil {
+			return fmt.Errorf("yt-dlp update failed: %w: %s", err, strings.TrimSpace(string(output)))
+		}
 	}
-	return nil
+	versionCheck := exec.CommandContext(ctx, staged, "--version")
+	hideCommandWindow(versionCheck)
+	if err := versionCheck.Run(); err != nil {
+		return fmt.Errorf("updated yt-dlp failed its version check: %w", err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.swapIn(staged)
 }
 
-func (r *Resolver) download(ctx context.Context) error {
+// swapIn runs under r.mu, so no resolve is executing the live binary.
+// Windows cannot replace a running exe, hence the .old dance with rollback.
+func (r *Resolver) swapIn(staged string) error {
+	if runtime.GOOS == "windows" {
+		old := r.path + ".old"
+		_ = os.Remove(old)
+		if err := os.Rename(r.path, old); err != nil {
+			return err
+		}
+		if err := os.Rename(staged, r.path); err != nil {
+			_ = os.Rename(old, r.path)
+			return err
+		}
+		_ = os.Remove(old) // best effort; antivirus may still hold it
+		return nil
+	}
+	return os.Rename(staged, r.path) // staging lives in the same dir: same filesystem
+}
+
+func (r *Resolver) downloadTo(ctx context.Context, dest string) error {
 	baseURL := nightlyBaseURL
 	if r.settings.Get().UpdateChannel == "stable" {
 		baseURL = stableBaseURL
@@ -265,10 +314,10 @@ func (r *Resolver) download(ctx context.Context) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("yt-dlp download returned HTTP %d", response.StatusCode)
 	}
-	if err := os.MkdirAll(filepath.Dir(r.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	tmp := r.path + ".download"
+	tmp := dest + ".download"
 	file, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -299,8 +348,10 @@ func (r *Resolver) download(ctx context.Context) error {
 			return err
 		}
 	}
-	return os.Rename(tmp, r.path)
+	return os.Rename(tmp, dest)
 }
+
+func (r *Resolver) download(ctx context.Context) error { return r.downloadTo(ctx, r.path) }
 
 type progressReader struct {
 	io.Reader
